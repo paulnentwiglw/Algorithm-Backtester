@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Algorithmic Trading Backtester</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f8f8f6; color: #1a1a18; padding: 2rem; }
+h1 { font-size: 22px; font-weight: 500; margin-bottom: 4px; }
+.subtitle { font-size: 13px; color: #888780; margin-bottom: 2rem; }
+.section-label { font-size: 11px; letter-spacing: 0.08em; color: #aaa; text-transform: uppercase; margin-bottom: 10px; }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
+.ctrl-card { background: #efefed; border-radius: 8px; padding: 14px 16px; }
+.ctrl-card label { display: block; font-size: 12px; color: #5f5e5a; margin-bottom: 10px; }
+.ctrl-card .val { font-size: 18px; font-weight: 500; color: #1a1a18; margin-bottom: 6px; }
+.ctrl-card input[type=range] { width: 100%; accent-color: #378ADD; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 1.5rem; }
+.metric { background: #efefed; border-radius: 8px; padding: 14px 16px; }
+.metric .m-label { font-size: 11px; color: #5f5e5a; margin-bottom: 6px; }
+.metric .m-value { font-size: 22px; font-weight: 500; }
+.metric.pos .m-value { color: #1D9E75; }
+.metric.neg .m-value { color: #D85A30; }
+.metric.neu .m-value { color: #1a1a18; }
+.chart-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 1.5rem; }
+.chart-wrap { background: #fff; border: 0.5px solid rgba(0,0,0,0.12); border-radius: 12px; padding: 16px; }
+.chart-wrap h3 { font-size: 13px; font-weight: 500; color: #5f5e5a; margin-bottom: 12px; }
+.trades-wrap { background: #fff; border: 0.5px solid rgba(0,0,0,0.12); border-radius: 12px; padding: 16px; margin-bottom: 1.5rem; }
+.trades-wrap h3 { font-size: 13px; font-weight: 500; color: #5f5e5a; margin-bottom: 12px; }
+.legend { display: flex; gap: 16px; font-size: 11px; color: #5f5e5a; margin-bottom: 8px; flex-wrap: wrap; }
+.legend span { display: flex; align-items: center; gap: 5px; }
+.legend .dot { width: 10px; height: 2px; border-radius: 1px; display: inline-block; }
+.ticker-row { display: flex; gap: 8px; margin-bottom: 1.5rem; flex-wrap: wrap; }
+.ticker-btn { padding: 6px 14px; font-size: 13px; border: 0.5px solid rgba(0,0,0,0.2); border-radius: 8px; background: transparent; color: #1a1a18; cursor: pointer; }
+.ticker-btn.active { background: #e6f1fb; color: #185fa5; border-color: #378ADD; }
+@media (max-width: 600px) { .chart-row { grid-template-columns: 1fr; } body { padding: 1rem; } }
+@media (prefers-color-scheme: dark) {
+  body { background: #1a1a18; color: #f0ede8; }
+  .ctrl-card, .metric { background: #2c2c2a; }
+  .ctrl-card label, .metric .m-label { color: #b4b2a9; }
+  .ctrl-card .val, .metric.neu .m-value { color: #f0ede8; }
+  .chart-wrap, .trades-wrap { background: #222220; border-color: rgba(255,255,255,0.08); }
+  .chart-wrap h3, .trades-wrap h3 { color: #b4b2a9; }
+  .legend { color: #b4b2a9; }
+  .ticker-btn { border-color: rgba(255,255,255,0.2); color: #f0ede8; }
+  .ticker-btn.active { background: #0c447c; color: #b5d4f4; border-color: #378ADD; }
+  .section-label { color: #888780; }
+  .subtitle { color: #888780; }
+}
+</style>
+</head>
+<body>
+
+<h1>Algorithmic Trading Backtester</h1>
+<p class="subtitle">Moving average crossover strategy — golden cross entry, death cross exit</p>
+
+<p class="section-label">Asset</p>
+<div class="ticker-row" id="tickerRow">
+  <button class="ticker-btn active" data-t="SPY">SPY</button>
+  <button class="ticker-btn" data-t="AAPL">AAPL</button>
+  <button class="ticker-btn" data-t="QQQ">QQQ</button>
+  <button class="ticker-btn" data-t="GLD">GLD</button>
+  <button class="ticker-btn" data-t="BTC">BTC</button>
+</div>
+
+<p class="section-label">Strategy parameters</p>
+<div class="controls">
+  <div class="ctrl-card">
+    <label>Short MA window</label>
+    <div class="val" id="shortVal">20 days</div>
+    <input type="range" id="shortMA" min="5" max="50" step="1" value="20">
+  </div>
+  <div class="ctrl-card">
+    <label>Long MA window</label>
+    <div class="val" id="longVal">50 days</div>
+    <input type="range" id="longMA" min="30" max="200" step="1" value="50">
+  </div>
+  <div class="ctrl-card">
+    <label>Lookback period</label>
+    <div class="val" id="lbVal">5 years</div>
+    <input type="range" id="lookback" min="1" max="10" step="1" value="5">
+  </div>
+  <div class="ctrl-card">
+    <label>Initial capital</label>
+    <div class="val" id="capVal">$10,000</div>
+    <input type="range" id="capital" min="1000" max="100000" step="1000" value="10000">
+  </div>
+</div>
+
+<p class="section-label">Performance metrics</p>
+<div id="metrics" class="metrics"></div>
+
+<div class="chart-row">
+  <div class="chart-wrap">
+    <h3>Equity curve</h3>
+    <div class="legend">
+      <span><span class="dot" style="background:#378ADD;"></span>Strategy</span>
+      <span><span class="dot" style="background:#888780;"></span>Buy &amp; hold</span>
+    </div>
+    <div style="position:relative; height:200px;"><canvas id="equityChart" role="img" aria-label="Equity curve comparing strategy vs buy and hold"></canvas></div>
+  </div>
+  <div class="chart-wrap">
+    <h3>Drawdown</h3>
+    <div class="legend">
+      <span><span class="dot" style="background:#D85A30;"></span>Drawdown %</span>
+    </div>
+    <div style="position:relative; height:200px;"><canvas id="ddChart" role="img" aria-label="Strategy drawdown over time"></canvas></div>
+  </div>
+</div>
+
+<div class="trades-wrap">
+  <h3>Monthly returns heatmap</h3>
+  <div id="heatmap" style="overflow-x:auto;"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+let activeTicker = 'SPY';
+let equityChart, ddChart;
+
+const seeds = {
+  SPY:  { mu: 0.00042, sigma: 0.010 },
+  AAPL: { mu: 0.00065, sigma: 0.016 },
+  QQQ:  { mu: 0.00055, sigma: 0.013 },
+  GLD:  { mu: 0.00018, sigma: 0.009 },
+  BTC:  { mu: 0.00120, sigma: 0.040 }
+};
+
+function seededRandom(seed) {
+  let s = seed;
+  return () => { s = (s * 16807 + 0) % 2147483647; return (s - 1) / 2147483646; };
+}
+
+function generatePrices(ticker, days) {
+  const { mu, sigma } = seeds[ticker];
+  const rng = seededRandom(ticker.charCodeAt(0) * 1337 + ticker.charCodeAt(ticker.length-1) * 7);
+  const prices = [100];
+  for (let i = 1; i < days; i++) {
+    const r = rng();
+    const z = Math.sqrt(-2*Math.log(r+0.00001)) * Math.cos(2*Math.PI*(rng()+0.00001));
+    prices.push(prices[i-1] * Math.exp(mu + sigma * z));
+  }
+  return prices;
+}
+
+function sma(arr, w) {
+  return arr.map((_, i) => i < w-1 ? null : arr.slice(i-w+1,i+1).reduce((a,b)=>a+b,0)/w);
+}
+
+function run() {
+  const shortW = +document.getElementById('shortMA').value;
+  const longW  = +document.getElementById('longMA').value;
+  const lb     = +document.getElementById('lookback').value;
+  const cap    = +document.getElementById('capital').value;
+  const days   = lb * 252;
+
+  const prices = generatePrices(activeTicker, days);
+  const shortMA = sma(prices, shortW);
+  const longMA  = sma(prices, longW);
+
+  let inTrade = false;
+  let equity = [cap];
+  let bh = [cap];
+  let pos = 0;
+
+  for (let i = 1; i < prices.length; i++) {
+    if (shortMA[i] !== null && longMA[i] !== null) {
+      const prevShort = shortMA[i-1], prevLong = longMA[i-1];
+      if (!inTrade && prevShort !== null && prevLong !== null && shortMA[i] > longMA[i] && prevShort <= prevLong) {
+        inTrade = true; pos = equity[equity.length-1] / prices[i];
+      } else if (inTrade && prevShort !== null && prevLong !== null && shortMA[i] < longMA[i] && prevShort >= prevLong) {
+        inTrade = false; equity.push(pos * prices[i]); pos = 0;
+      } else {
+        equity.push(inTrade ? pos * prices[i] : equity[equity.length-1]);
+      }
+    } else {
+      equity.push(equity[equity.length-1]);
+    }
+    bh.push(cap * prices[i] / prices[0]);
+  }
+
+  let peak = equity[0];
+  const ddArr = equity.map(v => { peak = Math.max(peak, v); return ((v - peak) / peak * 100); });
+  const maxDrawdown = Math.min(...ddArr);
+  const totalReturn = (equity[equity.length-1] - cap) / cap * 100;
+  const bhReturn    = (bh[bh.length-1] - cap) / cap * 100;
+  const annReturn   = (Math.pow(equity[equity.length-1]/cap, 252/days) - 1) * 100;
+  const returns     = equity.slice(1).map((v,i) => (v - equity[i]) / equity[i]);
+  const meanR       = returns.reduce((a,b)=>a+b,0) / returns.length;
+  const stdR        = Math.sqrt(returns.map(r=>(r-meanR)**2).reduce((a,b)=>a+b,0)/returns.length);
+  const sharpe      = stdR > 0 ? (meanR / stdR) * Math.sqrt(252) : 0;
+
+  let trades = 0, wins = 0, tOpen = false, tEntry = 0, tSize = 0;
+  for (let i = 1; i < prices.length; i++) {
+    if (!tOpen && shortMA[i] !== null && longMA[i] !== null && shortMA[i] > longMA[i] && (shortMA[i-1]||0) <= (longMA[i-1]||0)) {
+      tOpen = true; tEntry = prices[i]; tSize = 1; trades++;
+    } else if (tOpen && shortMA[i] !== null && longMA[i] !== null && shortMA[i] < longMA[i] && (shortMA[i-1]||0) >= (longMA[i-1]||0)) {
+      tOpen = false; if (prices[i] > tEntry) wins++;
+    }
+  }
+  const winRate = trades > 0 ? (wins / trades * 100) : 0;
+
+  renderMetrics(totalReturn, bhReturn, annReturn, sharpe, maxDrawdown, winRate, trades, equity[equity.length-1]);
+
+  const step = Math.max(1, Math.floor(days/120));
+  const labels = equity.filter((_,i)=>i%step===0).map((_,i)=>i*step);
+  const eqData = equity.filter((_,i)=>i%step===0);
+  const bhData = bh.filter((_,i)=>i%step===0);
+  const ddData = ddArr.filter((_,i)=>i%step===0);
+
+  if (equityChart) equityChart.destroy();
+  if (ddChart) ddChart.destroy();
+
+  equityChart = new Chart(document.getElementById('equityChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        { label: 'Strategy', data: eqData, borderColor: '#378ADD', borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: false },
+        { label: 'Buy & hold', data: bhData, borderColor: '#888780', borderWidth: 1, borderDash: [4,3], pointRadius: 0, tension: 0.3, fill: false }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { display: false },
+        y: { ticks: { font: { size: 11 }, callback: v => '$' + Math.round(v).toLocaleString(), color: '#888780' }, grid: { color: 'rgba(128,128,128,0.1)' } }
+      }
+    }
+  });
+
+  ddChart = new Chart(document.getElementById('ddChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{ label: 'Drawdown', data: ddData, borderColor: '#D85A30', borderWidth: 1.5, pointRadius: 0, tension: 0.3, fill: { target: 'origin', above: 'rgba(216,90,48,0.12)' } }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { display: false },
+        y: { ticks: { font: { size: 11 }, callback: v => v.toFixed(1) + '%', color: '#888780' }, grid: { color: 'rgba(128,128,128,0.1)' } }
+      }
+    }
+  });
+
+  renderHeatmap(prices, days, lb);
+}
+
+function renderMetrics(tr, bhr, ar, sh, md, wr, trades, finalVal) {
+  const m = document.getElementById('metrics');
+  const items = [
+    { label: 'Total return', val: tr.toFixed(1) + '%', cls: tr >= 0 ? 'pos' : 'neg' },
+    { label: 'vs buy & hold', val: (tr - bhr >= 0 ? '+' : '') + (tr - bhr).toFixed(1) + '%', cls: tr >= bhr ? 'pos' : 'neg' },
+    { label: 'Ann. return', val: ar.toFixed(1) + '%', cls: ar >= 0 ? 'pos' : 'neg' },
+    { label: 'Sharpe ratio', val: sh.toFixed(2), cls: sh >= 1 ? 'pos' : sh >= 0 ? 'neu' : 'neg' },
+    { label: 'Max drawdown', val: md.toFixed(1) + '%', cls: 'neg' },
+    { label: 'Win rate', val: wr.toFixed(0) + '%', cls: wr >= 50 ? 'pos' : 'neg' },
+    { label: 'Total trades', val: trades, cls: 'neu' },
+    { label: 'Final value', val: '$' + Math.round(finalVal).toLocaleString(), cls: 'neu' },
+  ];
+  m.innerHTML = items.map(i => `<div class="metric ${i.cls}"><div class="m-label">${i.label}</div><div class="m-value">${i.val}</div></div>`).join('');
+}
+
+function renderHeatmap(prices, days, lb) {
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const years = Math.min(lb, 7);
+  const startYear = 2026 - lb;
+  const grid = {};
+
+  for (let y = 0; y < years; y++) {
+    const yr = startYear + y;
+    grid[yr] = {};
+    for (let m = 0; m < 12; m++) {
+      const di  = Math.round((y * 12 + m) / (lb * 12) * (days - 1));
+      const di2 = Math.min(Math.round((y * 12 + m + 1) / (lb * 12) * (days - 1)), days - 1);
+      if (di2 > di) grid[yr][m] = (prices[di2] - prices[di]) / prices[di] * 100;
+    }
+  }
+
+  const displayYears = Object.keys(grid).map(Number).sort();
+  let html = `<table style="border-collapse:collapse; font-size:11px; width:100%; table-layout:fixed;">`;
+  html += `<tr><th style="text-align:left; color:#aaa; font-weight:400; padding:2px 4px; width:40px;"></th>`;
+  months.forEach(m => { html += `<th style="color:#aaa; font-weight:400; padding:3px 2px; text-align:center;">${m}</th>`; });
+  html += '</tr>';
+
+  displayYears.forEach(yr => {
+    html += `<tr><td style="color:#5f5e5a; padding:3px 4px; font-size:11px;">${yr}</td>`;
+    for (let m = 0; m < 12; m++) {
+      const v = grid[yr][m];
+      if (v === undefined) { html += '<td></td>'; continue; }
+      const intensity = Math.min(Math.abs(v) / 8, 1);
+      const bg = v >= 0 ? `rgba(29,158,117,${0.15 + intensity * 0.6})` : `rgba(216,90,48,${0.15 + intensity * 0.6})`;
+      const textColor = v >= 0 ? '#085041' : '#712B13';
+      html += `<td style="background:${bg}; color:${textColor}; text-align:center; padding:4px 1px; border-radius:3px; font-size:10px;">${v >= 0 ? '+' : ''}${v.toFixed(1)}</td>`;
+    }
+    html += '</tr>';
+  });
+  html += '</table>';
+  document.getElementById('heatmap').innerHTML = html;
+}
+
+document.querySelectorAll('.ticker-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.ticker-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    activeTicker = btn.dataset.t;
+    run();
+  });
+});
+
+[
+  { id: 'shortMA', out: 'shortVal', fmt: v => v + ' days' },
+  { id: 'longMA',  out: 'longVal',  fmt: v => v + ' days' },
+  { id: 'lookback',out: 'lbVal',    fmt: v => v + (v==1?' year':' years') },
+  { id: 'capital', out: 'capVal',   fmt: v => '$' + Number(v).toLocaleString() },
+].forEach(({ id, out, fmt }) => {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => { document.getElementById(out).textContent = fmt(el.value); run(); });
+});
+
+run();
+</script>
+</body>
+</html>
